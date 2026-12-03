@@ -610,7 +610,9 @@ function createSidebarMock() {
       activeId = tabId
     },
     close(tabId) {
-      for (const [sessionId, tabs] of sessions) sessions.set(sessionId, tabs.filter((tab) => tab.tabId !== tabId))
+      // Like the real sidebar, the public close acts on the conversation on screen only.
+      const tabs = sessions.get(mounted)
+      if (tabs !== undefined) sessions.set(mounted, tabs.filter((tab) => tab.tabId !== tabId))
     },
     active() {
       const tabs = sessions.get(mounted) ?? []
@@ -1566,7 +1568,7 @@ async function main() {
       evaluated.value ?? evaluated.error)
 
     const opened = await send({ id: 'dg4', action: 'open', sessionId: child, sessionChain: chain, url: 'https://example.test/delegated' })
-    check('a delegated open creates the tab in the nearest ancestor with a surface',
+    check('a delegated open creates the tab in the nearest ancestor on screen',
       opened.ok === true && opened.value.reused === false,
       opened.value ?? opened.error)
     const ownedList = await send({ id: 'dg5', action: 'list', sessionId: 'session-1' })
@@ -1584,19 +1586,57 @@ async function main() {
     const foreign = await send({ id: 'dg8', action: 'read', sessionId: child, sessionChain: chain, tabId: 'tab-not-on-chain', mode: 'text' })
     check('a tab outside the chain is not reachable through inheritance', foreign.ok === false, foreign.value)
 
-    surfaceRoots.length = 0
-    let homeless
+    // The sidebar's public tab commands act on the conversation on screen, so
+    // a delegated open needs an ancestor there — and never its own conversation.
+    sidebar.setMounted('session-2')
+    const abroad = await send({ id: 'dg9', action: 'open', sessionId: child, sessionChain: chain, url: 'https://example.test/abroad' })
+    check('a delegated open refuses while another conversation is on screen and creates nothing',
+      abroad.ok === false && /ancestor conversation/.test(abroad.error ?? '') && /session-2/.test(abroad.error ?? '')
+      && !sidebar.openTabs.getSnapshot().some((tab) => tab.url === 'https://example.test/abroad'),
+      abroad.error ?? abroad.value)
+
+    const childRoot = { dataset: { sidebarRightSession: child }, querySelectorAll: () => [] }
+    surfaceRoots.push(childRoot)
+    sidebar.setMounted(child)
+    let selfShown
     try {
-      homeless = await send({ id: 'dg9', action: 'open', sessionId: child, sessionChain: chain, url: 'https://example.test/nowhere' })
+      selfShown = await send({ id: 'dg10', action: 'open', sessionId: child, sessionChain: chain, url: 'https://example.test/self' })
     } finally {
-      surfaceRoots.push(sessionRoot)
+      surfaceRoots.pop()
+      sidebar.setMounted('session-1')
     }
-    check('a chain without any surface fails instead of borrowing a conversation',
-      homeless.ok === false && /delegation chain/.test(homeless.error ?? '') && /surface/.test(homeless.error ?? ''),
-      homeless.error ?? homeless.value)
+    check('a delegated open never plants a tab in the subagent\'s own conversation',
+      selfShown.ok === false && /its own conversation/.test(selfShown.error ?? '')
+      && !sidebar.openTabs.getSnapshot().some((tab) => tab.sessionId === child),
+      selfShown.error ?? selfShown.value)
+
+    // Close and focus go through the tab's owner, which must be on screen.
+    const inheritedTab = sidebar.seedBrowserTab('session-1')
+    const closedInherited = await send({ id: 'dg11', action: 'close', sessionId: child, sessionChain: chain, tabId: inheritedTab.tabId })
+    check('a delegated caller closes an inherited tab while its owner is on screen',
+      closedInherited.ok === true && closedInherited.value.tabId === inheritedTab.tabId,
+      closedInherited.error)
+    const hiddenTab = sidebar.seedBrowserTab('session-1')
+    sidebar.setMounted('session-2')
+    const refusedClose = await send({ id: 'dg12', action: 'close', sessionId: child, sessionChain: chain, tabId: hiddenTab.tabId })
+    check('a delegated close is refused while the owner is hidden and leaves the tab open',
+      refusedClose.ok === false && /conversation that owns the tab/.test(refusedClose.error ?? '')
+      && sidebar.openTabs.getSnapshot().some((tab) => tab.tabId === hiddenTab.tabId),
+      refusedClose.error ?? refusedClose.value)
+
+    // The offscreen note follows the tab's owner, not the caller.
+    const hiddenRead = await send({ id: 'dg13', action: 'read', sessionId: child, sessionChain: chain, tabId: rootTab.tabId, mode: 'text' })
+    check('an inherited tab read carries the offscreen note while its owner is hidden',
+      hiddenRead.ok === true && typeof hiddenRead.value.note === 'string', hiddenRead.value?.note ?? hiddenRead.error)
+    sidebar.setMounted('session-1')
+    const visibleRead = await send({ id: 'dg14', action: 'read', sessionId: child, sessionChain: chain, tabId: rootTab.tabId, mode: 'text' })
+    check('an inherited tab read carries no offscreen note while its owner is on screen',
+      visibleRead.ok === true && visibleRead.value.note === undefined, visibleRead.value?.note)
+    sidebar.close(hiddenTab.tabId)
   } finally {
     surfaceRoots.length = 0
     surfaceRoots.push(sessionRoot)
+    sidebar.setMounted('session-1')
     sidebar.close(rootTab.tabId)
   }
 
