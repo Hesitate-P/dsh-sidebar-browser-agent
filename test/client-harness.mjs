@@ -808,10 +808,15 @@ async function main() {
     return found
   }
   const pageNodes = flatten(pageTree)
+  const checkboxes = pageNodes.filter((node) => node.type === 'input' && node.props.type === 'checkbox')
   check('config page renders heading and switches',
     pageNodes.some((node) => node.type === 'h3' && node.children?.[0] === 'config.heading')
-    && pageNodes.filter((node) => node.type === 'input' && node.props.type === 'checkbox').length === 4
+    && checkboxes.length === 5
     && pageNodes.some((node) => node.type === 'textarea'), pageNodes.map((node) => node.type).join(','))
+  // The delegation switch is the last one, and opt-in: off on a default config.
+  const delegationSwitch = checkboxes[checkboxes.length - 1]
+  check('delegation access switch is off unless it was turned on', delegationSwitch.props.checked === false,
+    delegationSwitch.props.checked)
 
   // --- official settings-form projection ---
   check('official form flag is reported', testHook.usesOfficialForm === false, testHook.usesOfficialForm)
