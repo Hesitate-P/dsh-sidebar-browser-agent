@@ -528,10 +528,13 @@ const sessionRoot = {
   dataset: { sidebarRightSession: 'session-1' },
   querySelectorAll: (selector) => (selector.includes('data-sidebar-right-tab') ? [titleWrapper, bodyWrapper] : []),
 }
+// The sessions that currently own a right-sidebar surface. Delegation tests
+// remove the root so a background caller must fall back to its ancestor.
+const surfaceRoots = [sessionRoot]
 const documentMock = {
   baseURI: 'http://127.0.0.1:58087/',
   querySelectorAll(selector) {
-    if (selector === '[data-sidebar-right-session]') return [sessionRoot]
+    if (selector === '[data-sidebar-right-session]') return [...surfaceRoots]
     if (selector === 'webview') return [webview]
     if (selector === '[data-sidebar-right-tab]') return [titleWrapper, bodyWrapper]
     return []
@@ -1524,6 +1527,72 @@ async function main() {
     body.children = savedBodyChildren
     guestContext.__dshSidebarSnapshot = undefined
     guestContext.__dshSidebarRefSeq = undefined
+  }
+
+  // --- delegated subagent access (delegationAccess on the host half) ---
+  // The host half resolves a caller's creation chain and sends it as
+  // `sessionChain`: the caller first, then its creator, up to the tree root.
+  // `session-1` is the root conversation and owns the only surface; the child
+  // session has no surface of its own, like any background subagent.
+  const child = 'session-child'
+  const chain = [child, 'session-1']
+  const rootTab = sidebar.seedBrowserTab('session-1')
+  sidebar.setMounted('session-1')
+  try {
+    const isolated = await send({ id: 'dg0', action: 'list', sessionId: child })
+    check('without a chain a conversation still sees only its own tabs',
+      isolated.ok === true && isolated.value.tabs.length === 0,
+      isolated.value?.tabs?.length)
+
+    const inherited = await send({ id: 'dg1', action: 'list', sessionId: child, sessionChain: chain })
+    check('a delegated caller lists the tabs its ancestor owns',
+      inherited.ok === true && inherited.value.tabs.some((entry) => entry.tabId === rootTab.tabId),
+      inherited.value?.tabs?.map((entry) => entry.tabId))
+    check('a delegated list still reports the caller as its session',
+      inherited.value.sessionId === child && inherited.value.mounted === false,
+      inherited.value?.sessionId)
+
+    const read = await send({ id: 'dg2', action: 'read', sessionId: child, sessionChain: chain, tabId: rootTab.tabId, mode: 'text' })
+    check('a delegated caller reads a page through an inherited tab', read.ok === true, read.error)
+
+    const evaluated = await send({ id: 'dg3', action: 'eval', sessionId: child, sessionChain: chain, code: 'document.title' })
+    check('a delegated caller without a tab of its own uses an inherited one',
+      evaluated.ok === true && evaluated.value.tabId === rootTab.tabId,
+      evaluated.value ?? evaluated.error)
+
+    const opened = await send({ id: 'dg4', action: 'open', sessionId: child, sessionChain: chain, url: 'https://example.test/delegated' })
+    check('a delegated open creates the tab in the nearest ancestor with a surface',
+      opened.ok === true && opened.value.reused === false,
+      opened.value ?? opened.error)
+    const ownedList = await send({ id: 'dg5', action: 'list', sessionId: 'session-1' })
+    check('the ancestor conversation can see the tab its subagent opened',
+      ownedList.ok === true && ownedList.value.tabs.some((entry) => entry.tabId === opened.value.tabId),
+      ownedList.value?.tabs?.map((entry) => entry.tabId))
+    const batched = await send({ id: 'dg6', action: 'batch', sessionId: child, sessionChain: chain, tabId: opened.value.tabId, steps: [{ action: 'eval', code: 'document.title' }] })
+    check('batch steps keep the chain of a delegated caller',
+      batched.ok === true && batched.value.allOk === true,
+      batched.value ?? batched.error)
+    const closed = await send({ id: 'dg7', action: 'close', sessionId: child, sessionChain: chain, tabId: opened.value.tabId })
+    check('a delegated caller closes the tab it opened', closed.ok === true && closed.value.tabId === opened.value.tabId,
+      closed.value ?? closed.error)
+
+    const foreign = await send({ id: 'dg8', action: 'read', sessionId: child, sessionChain: chain, tabId: 'tab-not-on-chain', mode: 'text' })
+    check('a tab outside the chain is not reachable through inheritance', foreign.ok === false, foreign.value)
+
+    surfaceRoots.length = 0
+    let homeless
+    try {
+      homeless = await send({ id: 'dg9', action: 'open', sessionId: child, sessionChain: chain, url: 'https://example.test/nowhere' })
+    } finally {
+      surfaceRoots.push(sessionRoot)
+    }
+    check('a chain without any surface fails instead of borrowing a conversation',
+      homeless.ok === false && /delegation chain/.test(homeless.error ?? '') && /surface/.test(homeless.error ?? ''),
+      homeless.error ?? homeless.value)
+  } finally {
+    surfaceRoots.length = 0
+    surfaceRoots.push(sessionRoot)
+    sidebar.close(rootTab.tabId)
   }
 
   // --- teardown stops polling ---
