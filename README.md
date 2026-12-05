@@ -15,6 +15,7 @@
 - **等待与批量**：`waitForSelector`（visible/attached/hidden/detached）、`waitForLoadState`、`waitForURL`、`waitForNavigation` 可以等页面进入指定状态；`open`/`navigate`/`reload`/`back`/`forward` 可以带 `waitUntil`。`batch` 能在一次调用里顺序执行多步页面动作。
 - **截图**：支持 viewport、`clip` 区域和整页 `fullPage`，结果以图片附件返回。
 - **标签页**：`list` 返回 title/url/loading/zoom/viewport/mark；`open` 可以用 `reuse` 复用同站标签；`show`/`hide` 展开或收起侧栏；另有 `zoom`、`viewport`、`finalize`（deliverable/handoff 标记）。
+- **子代理继承（`delegationAccess`，默认关闭）**：DSH 的委派子代理运行在后台、没有自己的侧栏。开启后，子代理按创建链继承祖先的标签访问——`list` 能看到祖先的标签，`sidebar_page` 可以读取和操作它们，`open` 把新标签开在**当前在屏的最近祖先**里，`close`/`focus` 以标签的真实所有者为准。关闭时每个会话只看到自己的标签（原有行为）。创建链由宿主侧通过 DSH 公开的子代理服务解析，不读取私有状态；链外的会话互不可见。
 - **对话框、视口与历史**：`alert`/`confirm`/`prompt` 会被页面内的桥接记录，不会阻塞；`dialog` 动作读取记录并设置 dismiss/accept/answer 策略。`viewport` 能调整 guest 视口尺寸做响应式检查，`reset` 恢复原尺寸。`back`/`forward` 使用原生历史。
 - **文件**：`download` 在页面会话内 fetch（保留登录 Cookie，支持 blob 和页面生成的文件），把响应流式写给环回 sink，再由 Host 落到 Downloads 或指定的 `path`。`upload` 从 Host 经环回 source 把本地文件流给页面，在页面内构造成 `File` 后附加到 `<input type=file>` 或拖放区，不弹系统文件选择框。上传受 `allowUploads` 开关控制。
 
@@ -29,6 +30,7 @@
 - ref 只在最近一次 `snapshot` 内有效；新快照后旧 ref 会返回 `[stale-ref]`。多个匹配会返回 `[ambiguous]`，需要传 ref/index。
 - `batch` 不能嵌套，也不能包含 screenshot/upload/download；页面卡死时 guest 调用超时（脚本 25s / 导航 20s）并返回错误。
 - `eval`、原生输入、上传、域名白名单受 profile 配置约束。
+- 子代理的 `open`/`show`/`hide` 需要创建链上有祖先会话**在屏**（侧栏的公开标签命令只作用于在屏会话）；子代理自己的会话被显示时，不会把标签开在自己名下——那样的标签会在子代理结束后变成创建者看不见也关不掉的孤儿。屏幕上显示的是链外会话时报错，不借用。
 - JS 对话框不会弹系统窗；`confirm`/`prompt` 的返回值由 `dialog` 策略决定，因此不要依赖真实弹窗交互。对话框策略会随标签保留，但页面加载完成前触发的对话框无法记录。
 - 下载：guest 内原生下载被 DSH 安全策略拦截，因此走环回文件桥；文件大小受页面内存、磁盘和传输预算限制，不再有固定的 12 MB 上限；仅在尚未取得源响应且 fetch 因网络、CORS 或 CSP 失败时，回退为应用会话直链原生保存；读取响应体或写入文件桥失败不会重新下载。这条回退路径不保留页面登录态，也不使用 `path` 参数。
 - 上传：依赖页面的 `<input type=file>` 或 drag/drop 监听；File System Access API（`showOpenFilePicker`）不在覆盖范围；单文件 ≤ 256 MB、单次合计 ≤ 512 MB（受 bridge、页面内存和传输预算约束）。页面 CSP 的 `connect-src` 若不允许环回地址，上传会以 `[upload-failed]` 失败。
