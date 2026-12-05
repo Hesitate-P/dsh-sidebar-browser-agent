@@ -145,6 +145,7 @@ function liveConfigRefs(initial) {
     allowEval: true,
     allowNativeInput: true,
     allowUploads: true,
+    delegationAccess: false,
     allowedHosts: [],
     ...initial,
   }
@@ -155,21 +156,26 @@ function liveConfigRefs(initial) {
       allowEval: { get: () => values.allowEval },
       allowNativeInput: { get: () => values.allowNativeInput },
       allowUploads: { get: () => values.allowUploads },
+      delegationAccess: { get: () => values.delegationAccess },
       allowedHosts: { get: () => values.allowedHosts },
     },
   }
 }
 
 /** Mount the plugin with live volatile config references. */
-function start(initial) {
+function start(initial, services = {}) {
   const harness = makeHarness()
+  // Optional host services (e.g. a stub `subagents` runtime) for the tools to find.
+  const baseGet = harness.ctx.get
+  harness.ctx.get = (name) => (Object.hasOwn(services, name) ? services[name] : baseGet(name))
   const live = liveConfigRefs(initial)
   apply(harness.ctx, live.config)
   return { ...harness, live }
 }
 
-function makeExec(sessionId = 'session-1') {
-  return { agent: { session: { id: sessionId } }, signal: new AbortController().signal }
+function makeExec(sessionId = 'session-1', agent) {
+  const session = { id: sessionId }
+  return { agent: agent ?? { session }, signal: new AbortController().signal }
 }
 
 async function runTool(harness, name, args, sessionId = 'session-1') {
@@ -751,6 +757,71 @@ async function main() {
     const violations = validateJsonSchemaValue(harness.tools.get(name).definition.output.schema, value, 'value')
     check(`${name} ${String(value.action)} output validates`, violations.length === 0, violations.join('; '))
   }
+
+  // --- delegation access: the host half resolves the caller's creation chain ---
+
+  /**
+   * A stub `subagents` runtime holding one tree: root → child → grandchild.
+   * `listDescendants` reports the same `parentId` rows the real service does.
+   */
+  function makeSubagents() {
+    const root = { session: { id: 'root' } }
+    const child = { session: { id: 'child' } }
+    const grandchild = { session: { id: 'grandchild' } }
+    const known = new Map([[root, root], [child, root], [grandchild, root]])
+    const rows = [
+      { id: 'child', parentId: 'root', depth: 1 },
+      { id: 'grandchild', parentId: 'child', depth: 2 },
+    ]
+    return {
+      root,
+      child,
+      grandchild,
+      rootOf(agent) {
+        if (!known.has(agent)) throw new Error('subagent tree access requires the exact live caller')
+        return known.get(agent)
+      },
+      listDescendants: async () => rows,
+    }
+  }
+
+  /** Capture the command the page half receives for one tool call. */
+  async function commandSeen(services, config, name, args, exec) {
+    const delegated = start({ delegationAccess: true, ...config }, services)
+    const registration = delegated.tools.get(name)
+    const pending = registration.definition.execute(args, exec)
+    let seen
+    await pageTurn(delegated, (command) => {
+      seen = command
+      return { ok: true, value: { action: command.action, sessionId: command.sessionId, tabs: [] } }
+    })
+    await pending
+    return seen
+  }
+
+  const tree = makeSubagents()
+  const listArgs = { action: 'list' }
+
+  const off = await commandSeen({ subagents: tree }, { delegationAccess: false }, 'sidebar_browser', listArgs, makeExec('child', tree.child))
+  check('delegation access off sends no chain', off.sessionChain === undefined && off.sessionId === 'child', JSON.stringify(off))
+
+  const asRoot = await commandSeen({ subagents: tree }, {}, 'sidebar_browser', listArgs, makeExec('root', tree.root))
+  check('a root conversation sends no chain', asRoot.sessionChain === undefined, JSON.stringify(asRoot))
+
+  const asChild = await commandSeen({ subagents: tree }, {}, 'sidebar_browser', listArgs, makeExec('child', tree.child))
+  check('a delegated caller sends its chain from itself to the root',
+    JSON.stringify(asChild.sessionChain) === JSON.stringify(['child', 'root']), JSON.stringify(asChild))
+
+  const asGrandchild = await commandSeen({ subagents: tree }, {}, 'sidebar_page', { action: 'help' }, makeExec('grandchild', tree.grandchild))
+  check('the chain walks every creation step', JSON.stringify(asGrandchild.sessionChain) === JSON.stringify(['grandchild', 'child', 'root']),
+    JSON.stringify(asGrandchild))
+
+  const noService = await commandSeen({}, {}, 'sidebar_browser', listArgs, makeExec('child', tree.child))
+  check('a missing subagents service keeps the caller to its own tabs', noService.sessionChain === undefined, JSON.stringify(noService))
+
+  const broken = { rootOf: () => { throw new Error('agent has no active runtime owner') } }
+  const released = await commandSeen({ subagents: broken }, {}, 'sidebar_browser', listArgs, makeExec('child', tree.child))
+  check('a released or unmanaged caller falls back to its own tabs', released.sessionChain === undefined, JSON.stringify(released))
 
   console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`)
   process.exitCode = failures === 0 ? 0 : 1
