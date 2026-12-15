@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.6.0
+
+- DSH 0.3.0 compatibility: declare `engines.dsh >=0.3.0-rc.2 <0.4.0`; drop the
+  removed `connection.requestRejection` fence and rely on the WebServer's
+  `auth: 'required'` admission; inject `client-ui-slots` and `client-locale` so
+  the client half loads after them in the 0.3.0 dynamic client graph.
+- Remove the plugin-local `enabled` switch. DSH 0.3.0 removed step-time tool
+  conditions (`register(tool, { when })`); use the Plugin Manager's enable
+  toggle instead.
+- Add `delegationAccess` (off by default): a delegated subagent inherits the tabs of its
+  creation chain. The Host half resolves the chain through the public subagent service
+  (`rootOf` plus `listDescendants`, walking `parentId` up to the tree root) and sends it as
+  `sessionChain`. With the switch off, for the root conversation, or when the service is
+  missing, a command carries no chain and every conversation keeps seeing only its own tabs.
+- With a chain, `list` flattens the tabs of the caller and its ancestors, page actions read
+  and drive an inherited tab through its owner's surface, and `batch` keeps the chain.
+  `open` creates the tab in the nearest ancestor that is on screen — never in the subagent's
+  own conversation, whose tabs would outlive it where its creator can neither list nor close
+  them — and refuses, naming what is on screen, when no ancestor is shown. `close` and
+  `focus` resolve the tab first and require its owner on screen, which also keeps the public
+  close from touching a same-named tab of another conversation.
+- The offscreen note follows the tab's owner instead of the caller, so a delegated page
+  action no longer reports a visible inherited tab as hidden.
+- Settings: a `delegationAccess` switch in both config forms with en/zh copy, and a
+  Schemastery field the Plugin Manager renders with its description.
+
 ## 0.5.9
 
 - Report navigation instead of losing it: a click that replaces the document now answers
