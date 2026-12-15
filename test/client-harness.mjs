@@ -714,7 +714,7 @@ async function main() {
         status: 'ready',
         writable: true,
         revision: 1,
-        value: { enabled: true, allowEval: true, allowNativeInput: true, allowedHosts: ['example.test'] },
+        value: { allowEval: true, allowNativeInput: true, allowedHosts: ['example.test'] },
       }),
     }),
   }
@@ -786,11 +786,10 @@ async function main() {
   check('hosts text round-trip', testHook.hostsToText(['example.com', 'localhost:8765']) === 'example.com\nlocalhost:8765'
     && JSON.stringify(testHook.textToHosts('example.com, LocalHost:8765\n\nexample.com')) === JSON.stringify(['example.com', 'localhost:8765']), testHook.textToHosts('example.com, LocalHost:8765\n\nexample.com'))
   const ops = testHook.configOps(
-    { enabled: false, allowEval: true, allowNativeInput: true, hostsText: 'example.com\nlocalhost:8765' },
-    { enabled: true, allowEval: true, allowNativeInput: true, allowedHosts: ['example.com'] },
+    { allowEval: true, allowNativeInput: true, hostsText: 'example.com\nlocalhost:8765' },
+    { allowEval: true, allowNativeInput: true, allowedHosts: ['example.com'] },
   )
   check('config ops describe changes', JSON.stringify(ops) === JSON.stringify([
-    { op: 'set', path: ['enabled'], value: false },
     { op: 'set', path: ['allowedHosts'], value: ['example.com', 'localhost:8765'] },
   ]), JSON.stringify(ops))
   const pageTree = configPage({ view: 'page', t: (key) => key, form: { state: fakeConfigForms.get().getSnapshot(), mutate: async () => true } })
@@ -807,7 +806,7 @@ async function main() {
   const pageNodes = flatten(pageTree)
   check('config page renders heading and switches',
     pageNodes.some((node) => node.type === 'h3' && node.children?.[0] === 'config.heading')
-    && pageNodes.filter((node) => node.type === 'input' && node.props.type === 'checkbox').length === 4
+    && pageNodes.filter((node) => node.type === 'input' && node.props.type === 'checkbox').length === 3
     && pageNodes.some((node) => node.type === 'textarea'), pageNodes.map((node) => node.type).join(','))
 
   // --- official settings-form projection ---

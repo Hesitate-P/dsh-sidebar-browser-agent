@@ -437,16 +437,15 @@ async function checkQueuedCleanup(hostSource) {
 async function main() {
   // --- Config contract: a native Schemastery schema whose fields are volatile ---
   check('config is native schemastery', Config[Symbol.for('schemastery')] === true && typeof Config.type === 'string' && typeof Config.meta === 'object')
-  const declared = ['enabled', 'allowedHosts', 'allowEval', 'allowNativeInput', 'allowUploads']
-  check('config exposes the five switches', declared.every((key) => Config.dict[key] !== undefined), Object.keys(Config.dict ?? {}).join(','))
+  const declared = ['allowedHosts', 'allowEval', 'allowNativeInput', 'allowUploads']
+  check('config exposes the four switches', declared.every((key) => Config.dict[key] !== undefined), Object.keys(Config.dict ?? {}).join(','))
   check('config fields are volatile', declared.every((key) => Config.dict[key].meta?.volatile === true), JSON.stringify(declared.map((key) => [key, Config.dict[key]?.meta?.volatile])))
-  check('config defaults', Config.dict.enabled.meta.default === true
-    && Config.dict.allowEval.meta.default === true
+  check('config defaults', Config.dict.allowEval.meta.default === true
     && Config.dict.allowNativeInput.meta.default === true
     && Config.dict.allowUploads.meta.default === true
     && Array.isArray(Config.dict.allowedHosts.meta.default)
     && Config.dict.allowedHosts.meta.default.length === 0, JSON.stringify(declared.map((key) => Config.dict[key].meta.default)))
-  const invalid = Config['~standard'].validate({ enabled: 'nope' })
+  const invalid = Config['~standard'].validate({ allowEval: 'nope' })
   check('config rejects invalid values', Array.isArray(invalid.issues) && invalid.issues.length > 0, JSON.stringify(invalid))
   const badHosts = Config['~standard'].validate({ allowedHosts: 'example.com' })
   check('config rejects a non-array host list', Array.isArray(badHosts.issues) && badHosts.issues.length > 0, JSON.stringify(badHosts))
@@ -493,23 +492,10 @@ async function main() {
   check('offline status is diagnostic', offline.pageConnected === false
     && offline.note.includes(`host-plugin=${PLUGIN_VERSION}`)
     && offline.note.includes('attachments=available')
-    && offline.note.includes('"enabled":true'), offline.note)
-
-  // --- disabled mount: tools stay registered but their step condition hides them ---
-  const disabled = start({ enabled: false })
-  check('disabled config keeps both tools registered', disabled.tools.size === 2, [...disabled.tools.keys()].join(','))
-  check('disabled config hides tools from agents', disabled.tools.get('sidebar_browser').options.when() === false
-    && disabled.tools.get('sidebar_page').options.when() === false, JSON.stringify(disabled.tools.get('sidebar_browser').options))
-  check('disabled config keeps bridge routes', disabled.routes.size === 3)
-  check('disabled config logs ready', disabled.logs.info.some((line) => line.includes('enabled=false')), JSON.stringify(disabled.logs))
+    && offline.note.includes('"allowEval":true'), offline.note)
 
   // --- editing a volatile field applies live, without a restart ---
   const liveHarness = start()
-  check('enabled tool visible by default', liveHarness.tools.get('sidebar_browser').options.when() === true)
-  liveHarness.live.values.enabled = false
-  check('enabled switch hides tools live', liveHarness.tools.get('sidebar_browser').options.when() === false)
-  liveHarness.live.values.enabled = true
-  check('enabled switch restores tools live', liveHarness.tools.get('sidebar_browser').options.when() === true)
   liveHarness.live.values.allowEval = false
   const liveEvalBlocked = await expectThrow(() => runTool(liveHarness, 'sidebar_page', { action: 'eval', code: '1+1' }))
   check('live allowEval gate applies', typeof liveEvalBlocked === 'string' && liveEvalBlocked.includes('"eval" is disabled'), liveEvalBlocked)
