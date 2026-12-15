@@ -596,8 +596,10 @@ function createSidebarMock() {
   return {
     mounted: { getSnapshot: () => mounted },
     openTabs: { getSnapshot: () => [...sessions.values()].flat().map((tab) => ({ ...tab })) },
+    lastOpenTab: undefined,
     openTab(kind, options = {}) {
       if (kind !== 'browser') throw new Error(`no tab type registered for kind ${kind}`)
+      this.lastOpenTab = options
       const sessionId = mounted
       const current = sessions.get(sessionId) ?? []
       const kept = options.replaceTab === undefined ? current : current.filter((tab) => tab.tabId !== options.replaceTab)
@@ -620,11 +622,22 @@ function createSidebarMock() {
       return tab === undefined ? undefined : { id: tab.tabId, kind: tab.kind }
     },
     expanded: false,
+    fullscreen: false,
     isExpanded() {
       return this.expanded
     },
     toggleExpanded() {
       this.expanded = !this.expanded
+    },
+    isFullscreen() {
+      return this.fullscreen
+    },
+    enterFullscreen() {
+      this.fullscreen = true
+      this.expanded = true
+    },
+    exitFullscreen() {
+      this.fullscreen = false
     },
     setMounted(next) {
       mounted = next
@@ -836,6 +849,11 @@ async function main() {
   // --- tab management ---
   const open = await send({ id: 'o1', action: 'open', sessionId: 'session-1', url: 'https://example.test/new' })
   check('open result', open.ok === true && open.value.tabId === 'tab-2' && open.value.url === 'https://example.test/new', open.value)
+
+  const splitOpen = await send({ id: 'o1s', action: 'open', sessionId: 'session-1', url: 'https://split.example.test/new', split: true })
+  check('open split prefers a new pane', splitOpen.ok === true && sidebar.lastOpenTab?.preferNewPane === true, JSON.stringify(sidebar.lastOpenTab))
+  const splitClosed = await send({ id: 'o1c', action: 'close', sessionId: 'session-1', tabId: splitOpen.value.tabId })
+  check('split tab closes cleanly', splitClosed.ok === true, JSON.stringify(splitClosed.value))
 
   const listed = await send({ id: 'l1', action: 'list', sessionId: 'session-1' })
   check('list carries native facts', listed.ok === true && listed.value.tabs.length === 2 && listed.value.tabs.every((entry) => entry.url === 'https://example.test/page'), JSON.stringify(listed.value))
@@ -1125,6 +1143,15 @@ async function main() {
   check('show expands the sidebar', shown.ok === true && shown.value.expanded === true, JSON.stringify(shown.value))
   const hidden = await send({ id: 'sh2', action: 'hide', sessionId: 'session-1' })
   check('hide collapses the sidebar', hidden.ok === true && hidden.value.expanded === false, JSON.stringify(hidden.value))
+
+  const entered = await send({ id: 'fs1', action: 'fullscreen', sessionId: 'session-1', fullscreen: true })
+  check('fullscreen enters the fullscreen presentation', entered.ok === true && entered.value.fullscreen === true && entered.value.expanded === true, JSON.stringify(entered.value))
+  const left = await send({ id: 'fs2', action: 'fullscreen', sessionId: 'session-1', fullscreen: false })
+  check('fullscreen leaves without collapsing', left.ok === true && left.value.fullscreen === false && left.value.expanded === true, JSON.stringify(left.value))
+  const toggled = await send({ id: 'fs3', action: 'fullscreen', sessionId: 'session-1' })
+  check('fullscreen toggles when no state is given', toggled.ok === true && toggled.value.fullscreen === true, JSON.stringify(toggled.value))
+  await send({ id: 'fs4', action: 'fullscreen', sessionId: 'session-1', fullscreen: false })
+  await send({ id: 'sh3', action: 'hide', sessionId: 'session-1' })
   const finalized = await send({ id: 'f1', action: 'finalize', sessionId: 'session-1', tabId: tab.tabId, mark: 'deliverable' })
   check('finalize marks a tab', finalized.ok === true && finalized.value.marks[tab.tabId] === 'deliverable', JSON.stringify(finalized.value))
   const markedList = await send({ id: 'l9', action: 'list', sessionId: 'session-1' })

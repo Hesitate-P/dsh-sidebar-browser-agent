@@ -359,6 +359,11 @@ function fakePage(command) {
         ok: true,
         value: { action: 'viewport', ...base, viewport: { width: command.width ?? 723, height: command.height ?? 843 }, frame: { width: 1024, height: 768 }, ...(command.reset === true ? { applied: 'reset' } : command.width === undefined ? {} : { applied: { width: command.width, height: command.height } }) },
       }
+    case 'fullscreen':
+      return {
+        ok: true,
+        value: { action: 'fullscreen', sessionId: command.sessionId, fullscreen: command.fullscreen === undefined ? true : command.fullscreen === true },
+      }
     case 'dialog':
       return {
         ok: true,
@@ -538,6 +543,23 @@ async function main() {
   const open = await runTool(harness, 'sidebar_browser', { action: 'open', url: 'https://example.com' })
   await turn
   check('open result', open.tabId === 'tab-2' && open.url === 'https://example.com/', JSON.stringify(open))
+
+  let splitCommand
+  turn = pageTurn(harness, (command) => { splitCommand = command; return fakePage(command) })
+  await sleep(10)
+  const splitOpen = await runTool(harness, 'sidebar_browser', { action: 'open', url: 'https://split.example/', split: true })
+  await turn
+  check('open forwards the split preference', splitCommand?.split === true && splitOpen.tabId === 'tab-2', JSON.stringify(splitCommand))
+
+  let fullscreenCommand
+  turn = pageTurn(harness, (command) => { fullscreenCommand = command; return fakePage(command) })
+  await sleep(10)
+  const fullscreenOn = await runTool(harness, 'sidebar_browser', { action: 'fullscreen', fullscreen: true })
+  await turn
+  check('fullscreen forwards the requested state', fullscreenCommand?.fullscreen === true && fullscreenOn.fullscreen === true, JSON.stringify(fullscreenCommand))
+  check('fullscreen renders its presentation state', harness.tools.get('sidebar_browser').definition.output.render({}, fullscreenOn)[0].text.includes('in fullscreen'))
+  const badFullscreen = await expectThrow(() => runTool(harness, 'sidebar_browser', { action: 'fullscreen', fullscreen: 'yes' }))
+  check('fullscreen rejects a non-boolean value', typeof badFullscreen === 'string' && badFullscreen.includes('must be a boolean'), badFullscreen)
 
   turn = pageTurn(harness, fakePage)
   await sleep(10)

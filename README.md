@@ -14,7 +14,7 @@
 - **使用规则**：把 snapshot 当作页面事实的来源，尽量复用到它失效；每次只做一个状态变更；`eval` 是最后手段，不用它读页面、枚举元素或探测选择器，读状态用 snapshot/read；截图只在需要视觉证据时使用。
 - **等待与批量**：`waitForSelector`（visible/attached/hidden/detached）、`waitForLoadState`、`waitForURL`、`waitForNavigation` 可以等页面进入指定状态；`open`/`navigate`/`reload`/`back`/`forward` 可以带 `waitUntil`。`batch` 能在一次调用里顺序执行多步页面动作。
 - **截图**：支持 viewport、`clip` 区域和整页 `fullPage`，结果以图片附件返回。
-- **标签页**：`list` 返回 title/url/loading/zoom/viewport/mark；`open` 可以用 `reuse` 复用同站标签；`show`/`hide` 展开或收起侧栏；另有 `zoom`、`viewport`、`finalize`（deliverable/handoff 标记）。
+- **标签页**：`list` 返回 title/url/loading/zoom/viewport/mark；`open` 可以用 `reuse` 复用同站标签，或用 `split: true` 请求在侧栏新分栏并排打开；`show`/`hide` 展开或收起侧栏，`fullscreen` 切换侧栏全屏展示；另有 `zoom`、`viewport`、`finalize`（deliverable/handoff 标记）。
 - **子代理继承（`delegationAccess`，默认关闭）**：DSH 的委派子代理运行在后台、没有自己的侧栏。开启后，子代理按创建链继承祖先的标签访问——`list` 能看到祖先的标签，`sidebar_page` 可以读取和操作它们，`open` 把新标签开在**当前在屏的最近祖先**里，`close`/`focus` 以标签的真实所有者为准。关闭时每个会话只看到自己的标签（原有行为）。创建链由宿主侧通过 DSH 公开的子代理服务解析，不读取私有状态；链外的会话互不可见。
 - **对话框、视口与历史**：`alert`/`confirm`/`prompt` 会被页面内的桥接记录，不会阻塞；`dialog` 动作读取记录并设置 dismiss/accept/answer 策略。`viewport` 能调整 guest 视口尺寸做响应式检查，`reset` 恢复原尺寸。`back`/`forward` 使用原生历史。
 - **文件**：`download` 在页面会话内 fetch（保留登录 Cookie，支持 blob 和页面生成的文件），把响应流式写给环回 sink，再由 Host 落到 Downloads 或指定的 `path`。`upload` 从 Host 经环回 source 把本地文件流给页面，在页面内构造成 `File` 后附加到 `<input type=file>` 或拖放区，不弹系统文件选择框。上传受 `allowUploads` 开关控制。

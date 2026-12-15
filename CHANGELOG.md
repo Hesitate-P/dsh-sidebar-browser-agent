@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0
+
+- Adopt DSH 0.3.0 sidebar presentation features:
+  - `sidebar_browser` `open` accepts `split: true` to prefer a new docked pane
+    (`sidebarRight.openTab` with `preferNewPane: true`; it falls back to the active
+    pane when the sidebar cannot split), so two pages can sit side by side.
+  - Add the `sidebar_browser` action `fullscreen`, with optional `fullscreen: true|false`
+    (omit to toggle), using `isFullscreen` / `enterFullscreen` / `exitFullscreen`.
+    `list` reports the current fullscreen state. Fullscreen gives screenshots a
+    larger viewport.
+- `fullscreen` joins show/hide/focus/close/finalize in needing the calling
+  conversation on screen; through the delegation chain it targets the on-screen owner.
+
 ## 0.6.0
 
 - DSH 0.3.0 compatibility: declare `engines.dsh >=0.3.0-rc.2 <0.4.0`; drop the
